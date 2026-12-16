@@ -1,4 +1,5 @@
-use portable_pty::{native_pty_system,PtySize};
+use portable_pty::{native_pty_system,PtySize,CommandBuilder};
+use std::io::{Write,Read};
 fn main() -> anyhow::Result<()>{
     // Create a new pty
     let pty_system = native_pty_system();
@@ -8,6 +9,23 @@ fn main() -> anyhow::Result<()>{
         pixel_width: 0,
         pixel_height: 0,
     })?;    
-    println!("PTY できた"); 
+    let bash = CommandBuilder::new("bash");
+    let mut child = pair.slave.spawn_command(bash)?;
+    drop(pair.slave);
+    let mut writer = pair.master.take_writer()?;
+    writer.write_all(b"pwd\r")?;
+    writer.write_all(b"cd dev\r")?;
+    writer.write_all(b"ls\r")?;
+    writer.write_all(b"exit\r")?;
+    let mut reader = pair.master.try_clone_reader()?;
+    let mut buf = [0u8; 1024];
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => println!("{}", String::from_utf8_lossy(&buf[..n])),
+            Err(_) => break,
+        }
+    }
+    child.wait()?;
     Ok(())
 }
